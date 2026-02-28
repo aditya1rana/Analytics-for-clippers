@@ -1,0 +1,142 @@
+// ─── Clipper Dashboard — Prisma Schema ──────────────────────
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─── Enums ──────────────────────────────────────────────────
+
+enum UserRole {
+  clipper
+  admin
+}
+
+enum ClipStatus {
+  pending
+  accepted
+  rejected
+}
+
+enum Platform {
+  youtube
+  tiktok
+  instagram
+}
+
+enum CampaignStatus {
+  active
+  ended
+}
+
+enum EnrollmentStatus {
+  pending
+  approved
+  rejected
+}
+
+// ─── Models ─────────────────────────────────────────────────
+
+model User {
+  id            String    @id @default(uuid())
+  email         String    @unique
+  passwordHash  String?   @map("password_hash")
+  displayName   String    @map("display_name")
+  role          UserRole  @default(clipper)
+  avatarUrl     String?   @map("avatar_url")
+  googleId      String?   @unique @map("google_id")
+  image         String?
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  submittedClips      Clip[]               @relation("SubmittedClips")
+  reviewedClips       Clip[]               @relation("ReviewedClips")
+  createdCampaigns    Campaign[]           @relation("CreatedCampaigns")
+  enrollments         CampaignEnrollment[]
+
+  @@map("users")
+}
+
+model Campaign {
+  id            String         @id @default(uuid())
+  title         String
+  description   String
+  videoFileUrl  String?        @map("video_file_url")
+  status        CampaignStatus @default(active)
+  createdById   String         @map("created_by")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  createdBy     User           @relation("CreatedCampaigns", fields: [createdById], references: [id])
+  enrollments   CampaignEnrollment[]
+  clips         Clip[]
+
+  @@index([status])
+  @@index([createdAt(sort: Desc)])
+  @@map("campaigns")
+}
+
+model CampaignEnrollment {
+  id          String           @id @default(uuid())
+  campaignId  String           @map("campaign_id")
+  userId      String           @map("user_id")
+  accountLink String           @map("account_link")
+  status      EnrollmentStatus @default(pending)
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  campaign    Campaign         @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  user        User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([campaignId, userId], name: "uq_campaign_user")
+  @@index([campaignId])
+  @@index([userId])
+  @@map("campaign_enrollments")
+}
+
+model Clip {
+  id              String     @id @default(uuid())
+  submitterId     String     @map("submitter_id")
+  campaignId      String?    @map("campaign_id")
+  url             String
+  platform        Platform
+  platformVideoId String     @map("platform_video_id")
+  title           String?
+  thumbnailUrl    String?    @map("thumbnail_url")
+  status          ClipStatus @default(pending)
+  reviewedById    String?    @map("reviewed_by")
+  reviewedAt      DateTime?  @map("reviewed_at")
+  rejectionReason String?    @map("rejection_reason")
+  currentViews    BigInt     @default(0) @map("current_views")
+  submittedAt     DateTime   @default(now()) @map("submitted_at")
+  updatedAt       DateTime   @updatedAt @map("updated_at")
+
+  submitter       User       @relation("SubmittedClips", fields: [submitterId], references: [id], onDelete: Cascade)
+  reviewedBy      User?      @relation("ReviewedClips", fields: [reviewedById], references: [id])
+  campaign        Campaign?  @relation(fields: [campaignId], references: [id])
+  snapshots       DailyViewSnapshot[]
+
+  @@unique([platform, platformVideoId], name: "uq_platform_video")
+  @@index([status])
+  @@index([submitterId])
+  @@index([campaignId])
+  @@index([platform])
+  @@index([submittedAt(sort: Desc)])
+  @@map("clips")
+}
+
+model DailyViewSnapshot {
+  id         String   @id @default(uuid())
+  clipId     String   @map("clip_id")
+  viewCount  BigInt   @map("view_count")
+  delta      BigInt   @default(0)
+  capturedAt DateTime @default(now()) @map("captured_at") @db.Date
+
+  clip       Clip     @relation(fields: [clipId], references: [id], onDelete: Cascade)
+
+  @@unique([clipId, capturedAt], name: "uq_clip_date")
+  @@index([clipId, capturedAt(sort: Desc)])
+  @@map("daily_view_snapshots")
+}
